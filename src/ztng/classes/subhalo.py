@@ -388,7 +388,7 @@ class Subhalo(SubhaloDataAccess, Group):
             L_stars, L_sfgas, angle_unit='degree').value
         return misalignment_angle
 
-    # enviroment
+    # environment
 
     def getVolumeNumberDensity(
             self, N_gal=10,
