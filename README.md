@@ -3,11 +3,6 @@
 
 My tools for the IllustrisTNG simulations.
 
-## Documentation
-
-- `accessdata` — [English](docs/accessdata.md)
-- `suppldata` — [English](docs/suppldata.ipynb)
-
 ## Installation
 
 Python 3.11 or newer is required. Clone the repository and install it in place:

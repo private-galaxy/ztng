@@ -558,6 +558,61 @@ def test_snap_rejects_unknown_kind():
             raise AssertionError('_getSnap should raise ValueError')
 
 
+def test_the_snapshot_of_a_lookback_time():
+    """ A lookback time maps to the snapshot closer to z = 0. """
+    from ztng.accessdata import auto
+    original = auto.getSnapLookbackTime
+    # a table whose snapshots count back from 100 Gyr, one Gyr apart
+    auto.getSnapLookbackTime = lambda simName, snapnum: 100. - snapnum
+    auto._getSnapLookbackTimes.cache_clear()
+    try:
+        cases = [
+            (87., 13),      # exactly the lookback time of snapshot 13
+            (86., 14),      # exactly the lookback time of snapshot 14
+            (86.5, 14),     # between snapshots 13 and 14
+            (0., 99),
+            (200., 0),      # older than the first snapshot
+            (-1., 99),      # younger than the last snapshot
+        ]
+        for lookback_time, expected in cases:
+            snapnum = auto.getSnapNumByLookbackTime('fake', lookback_time)
+            assert snapnum == expected, (lookback_time, snapnum, expected)
+        # an array in, an array out
+        snapnums = auto.getSnapNumByLookbackTime(
+            'fake', np.array([87., 86.5]))
+        assert np.array_equal(snapnums, np.array([13, 14]))
+    finally:
+        auto.getSnapLookbackTime = original
+        auto._getSnapLookbackTimes.cache_clear()
+
+
+def test_the_snapshot_of_a_redshift():
+    """ A redshift maps to the snapshot closer to z = 0. """
+    from ztng.accessdata import auto
+    original = auto.getSnapRedshift
+    # a table whose snapshots count down from z = 100, one step each
+    auto.getSnapRedshift = lambda simName, snapnum: 100. - snapnum
+    auto._getSnapRedshifts.cache_clear()
+    try:
+        cases = [
+            (87., 13),      # exactly the redshift of snapshot 13
+            (86., 14),      # exactly the redshift of snapshot 14
+            (86.5, 14),     # between snapshots 13 and 14
+            (0., 99),
+            (200., 0),      # above the first snapshot
+            (-1., 99),      # below the last snapshot
+        ]
+        for redshift, expected in cases:
+            snapnum = auto.getSnapNumByRedshift('fake', redshift)
+            assert snapnum == expected, (redshift, snapnum, expected)
+        snapnums = auto.getSnapNumByRedshift(
+            'fake', np.array([87., 86.5]))
+        assert np.array_equal(snapnums, np.array([13, 14]))
+    finally:
+        auto.getSnapRedshift = original
+        auto._getSnapRedshifts.cache_clear()
+
+
 if __name__ == '__main__':
     checks = [obj for name, obj in sorted(globals().items())
               if name.startswith('test_') and callable(obj)]

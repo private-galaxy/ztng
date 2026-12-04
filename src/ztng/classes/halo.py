@@ -4,19 +4,14 @@ Process the data of a certain halo in the IllustrisTNG simulations.
 
 
 import numpy as np
-import warnings
 from functools import cached_property
-from astropy import units as u
+from astropy import units
 from astropy import constants as const
-import illustris_python as il
 from ..tools import getPartsGravitationalEnergy
 from ..tools import haloVelocityUnit
 from ..tools import lengthUnit
 from ..tools import massUnit
-from ..tools import processingPbcRelativeCoord
-from ..accessdata.utils import getSimBasePath
-from ..accessdata.online import getSimMeta
-from ..accessdata.auto import getSnapHeader
+from ..accessdata.online import getSnapPhySoftening
 from ..suppldata.local import getHaloStructure
 from .group import Group
 from .group import _NAMED_RADII
@@ -47,7 +42,7 @@ class Halo(HaloDataAccess, Group):
     def center_velocity(self):
         """ The center velocity of the halo [km/s]. """
         return np.array(self.info['GroupVel']) * haloVelocityUnit(
-            self.getScaleFactor()).to_value(u.km / u.s)
+            self.getScaleFactor()).to_value(units.km / units.s)
 
     @cached_property
     def m200c(self):
@@ -68,7 +63,7 @@ class Halo(HaloDataAccess, Group):
         radius = self.r200c * lengthUnit(
             self.cosmology.h, self.header['Time'])
         velocity = np.sqrt(const.G * mass / radius)  # pyright: ignore
-        return velocity.to(u.km / u.s).value
+        return velocity.to(units.km / units.s).value
 
     # particles: load
 
@@ -118,20 +113,20 @@ class Halo(HaloDataAccess, Group):
 
     # particles: basic physics
 
-    def getAllPartsGravitationalEnergy(self, return_only_energy=False):
-        """
-        Get the gravitational energy of all particles.
-        (The sum over the array is twice the total energy, see
-        tools.getPartsGravitationalEnergy.)
+    def getAllPartsGravitationalEnergy(self):
+        """ Get the gravitational energy of all particles.
+        (The potential uses the collisionless softening of the snapshot,
+        which dark matter, stars and wind particles share, while gas cells
+        and black holes soften differently, so the one value is an
+        approximation. Note that, rather than fix the softening,
+        tools.getPartsGravitationalEnergy takes the softening as an argument.)
         """
         parts = self.getAllParts(flatten=True)
         particles = self.getPartsInstance(parts, with_physical_units=True)
         particles.gravitational_energy = getPartsGravitationalEnergy(
-            particles.masses, particles.re_coor)
-        if return_only_energy:
-            return particles.gravitational_energy
-        else:
-            return particles
+            particles.masses, particles.re_coor,
+            softening=getSnapPhySoftening(self.simName, self.snapnum))
+        return particles
 
     # kinematic
 
@@ -159,70 +154,16 @@ class Halo(HaloDataAccess, Group):
         Mvir = (self.m200c * massUnit(self.cosmology.h))
         Rvir = (self.r200c * lengthUnit(
             self.cosmology.h, self.header['Time']))
-        Vvir = self.v200c * (u.km / u.s)
+        Vvir = self.v200c * (units.km / units.s)
         mu = 0.59
         Tvir = ((mu * const.m_p * (Vvir**2))  # pyright: ignore
-                / (2. * const.k_B)).to(u.K)  # pyright: ignore
+                / (2. * const.k_B)).to(units.K)  # pyright: ignore
         virial_parameters = {}
         virial_parameters['VirialMass'] = Mvir
         virial_parameters['VirialRadius'] = Rvir
         virial_parameters['VirialVelocity'] = Vvir
         virial_parameters['VirialTemperature'] = Tvir
         return virial_parameters
-
-    # in analogous simulation(s)
-
-    def getMatchedInAnalogousSim(self, analogous_simName,
-                                 mass_diff_frac=0.3, pos_diff_kpch=100.,
-                                 warning=False):
-        """
-        Get the matched counterpart in an analogous simulation run.
-        (See Wang et al. 2019 for details. The two runs must be analogous,
-        i.e. of the same series, so that the box and the initial conditions
-        are shared.)
-        """
-        # the series, and the box that comes with it
-        if analogous_simName.split('-')[0] != self.simName.split('-')[0]:
-            raise ValueError(
-                f'{analogous_simName!r} is not of the series of '
-                f'{self.simName!r}')
-        boxsize = self.getSimMeta()['boxsize']
-        analogous_boxsize = getSimMeta(analogous_simName)['boxsize']
-        if analogous_boxsize != boxsize:
-            raise ValueError(
-                f'{analogous_simName!r} and {self.simName!r} have different '
-                f'box sizes, {analogous_boxsize} and {boxsize} ckpc/h')
-        header = getSnapHeader(self.simName, self.snapnum)
-        # load candidates
-        analogous_basePath = getSimBasePath(analogous_simName)
-        massType = 'Group_M_Crit200'
-        posType = 'GroupPos'
-        candidates_info = il.groupcat.loadHalos(
-            analogous_basePath, self.snapnum, fields=[massType, posType])
-        candidates_id = np.arange(candidates_info['count'])
-        # deviation, wrapped to the nearest image
-        candidates_re_coor = processingPbcRelativeCoord(
-            candidates_info[posType] - self.info[posType], boxsize)
-        candidates_re_dist = np.linalg.norm(
-            candidates_re_coor, axis=1)  # ckpc/h
-        candidates_re_dist = candidates_re_dist * header['Time']  # kpc/h
-        candidates_mass_diff_frac = (
-            np.abs(candidates_info[massType] - self.info[massType])
-            / self.info[massType])
-        del candidates_info, candidates_re_coor
-        # match, and take the candidate with the smallest mass deviation
-        cond = ((candidates_re_dist <= pos_diff_kpch)
-                & (candidates_mass_diff_frac <= mass_diff_frac))
-        if np.any(cond):
-            passing = np.flatnonzero(cond)
-            best = passing[np.argmin(candidates_mass_diff_frac[passing])]
-            return analogous_simName, self.snapnum, candidates_id[best]
-        if warning:
-            warnings.warn(
-                f'[{self.simName} {self.snapnum:02d} {self.fofid}] has no '
-                f'counterpart in {analogous_simName}',
-                stacklevel=2)
-        return analogous_simName, self.snapnum, np.nan
 
     # supplementary data catalogs
 

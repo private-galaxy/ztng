@@ -37,6 +37,75 @@ def ring(count=16, radius=10.):
     return coordinates, velocities
 
 
+def test_the_energy_circularity_of_a_circular_orbit():
+    """A particle on the circular orbit of its own energy has one."""
+    G = const.G.to_value(units.kpc * (units.km / units.s)**2 / units.M_sun)
+    total_mass = 1.e10
+    # a shell of radius 10 kpc, whose circular orbit far outside it is a
+    # Kepler one: j = G M / sqrt(2 |E|)
+    source = _particles(
+        masses=np.full(3, total_mass / 3.) * units.Msun,
+        coordinates=np.array([[10., 0., 0.], [0., 10., 0.],
+                              [0., 0., 10.]]) * units.kpc,
+        velocities=np.zeros((3, 3)) * units.km / units.s)
+    energy = -G * total_mass / 40.  # (km/s)^2, above -G M / (2 * 10 kpc)
+    speed = G * total_mass / np.sqrt(-2. * energy) / 5.  # j / 5 kpc
+    particles = _particles(
+        masses=np.full(2, 1.e6) * units.Msun,
+        coordinates=np.array([[5., 0., 0.], [-5., 0., 0.]]) * units.kpc,
+        velocities=np.array([[0., speed, 0.],
+                             [0., -speed, 0.]]) * units.km / units.s)
+    particles.mechanical_energy = (
+        particles.masses * energy * units.km**2 / units.s**2)
+    circularities = particles.getCircularities('abadi', source=source)
+    assert np.allclose(circularities, 1.)
+
+
+def test_an_unknown_circularity_definition_raises():
+    """The message names the definitions that exist."""
+    particles = _particles(
+        masses=np.full(2, 1.), coordinates=np.array([[1., 0., 0.],
+                                                     [-1., 0., 0.]]),
+        velocities=np.zeros((2, 3)))
+    try:
+        particles.getCircularities('sales')
+    except ValueError as error:
+        assert 'abadi' in str(error) and 'scannapieco' in str(error)
+    else:
+        raise AssertionError('An unknown definition should reach the caller')
+
+
+def test_the_energy_circularity_needs_an_energy_and_a_potential():
+    """Both are named in the message, because both come from outside."""
+    particles = _particles(
+        masses=np.full(2, 1.), coordinates=np.array([[1., 0., 0.],
+                                                     [-1., 0., 0.]]),
+        velocities=np.zeros((2, 3)))
+    try:
+        particles.getCircularities('abadi', source=particles)
+    except ValueError as error:
+        assert 'getPartsEnergy' in str(error)
+    else:
+        raise AssertionError('A missing energy should reach the caller')
+    particles.mechanical_energy = (
+        np.full(2, -1.e4) * units.km**2 / units.s**2)
+    try:
+        particles.getCircularities('abadi')
+    except ValueError as error:
+        assert 'source' in str(error)
+    else:
+        raise AssertionError('A missing source should reach the caller')
+    # energies without units would be read as (km/s)^2 without a word, so
+    # they reach the caller instead
+    particles.mechanical_energy = np.full(2, -1.e4)
+    try:
+        particles.getCircularities('abadi', source=particles)
+    except TypeError as error:
+        assert 'units' in str(error)
+    else:
+        raise AssertionError('A bare energy should reach the caller')
+
+
 def test_centre_is_the_mass_weighted_average():
     """The centre sits at the mass weighted average of the coordinates."""
     parts = _particles(
@@ -195,8 +264,8 @@ def test_circularity_of_a_circular_orbit():
         coordinates=np.array([[1., 0., 0.]]) * radius,
         velocities=np.array([[0., 1., 0.]]) * speed,
         center_position=np.zeros(3) * radius,
-        center_velocity=np.zeros(3) * units.km / units.s,
-        enclosed_mass=np.array([1.]) * mass)
+        center_velocity=np.zeros(3) * units.km / units.s)
+    parts.enclosed_mass = np.array([1.]) * mass
     assert np.isclose(parts.getCircularities()[0], 1., rtol=1e-6)
     # The half of the particles above 0.7 is all of them.
     assert np.isclose(parts.getKinematicDiscFraction(0.7), 1.)
@@ -221,8 +290,8 @@ def test_circularity_needs_physical_units():
     """Without units the circularity would carry a meaningless scale."""
     parts = _particles(np.ones(3), np.eye(3), np.eye(3),
                        center_position=np.zeros(3),
-                       center_velocity=np.zeros(3),
-                       enclosed_mass=np.ones(3))
+                       center_velocity=np.zeros(3))
+    parts.enclosed_mass = np.ones(3)
     try:
         parts.getCircularities()
     except TypeError as error:
@@ -246,6 +315,19 @@ def test_kappa_of_a_rigid_rotation():
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
         assert np.isclose(parts.getKinematicKappa(), 0.)
+
+
+def test_kappa_uses_the_cylindrical_radius():
+    """The rotational energy is 1/2 m v_phi^2, so it needs jz / R."""
+    coordinates, velocities = ring(count=8, radius=10.)
+    # The second ring is above the plane, so |r| is larger than R.
+    stacked = np.vstack([coordinates, coordinates + [0., 0., 10.]])
+    parts = _particles(np.ones(16), stacked, np.vstack([velocities,
+                                                        velocities]),
+                       center_position=np.zeros(3),
+                       center_velocity=np.zeros(3))
+    # Both rings turn at the circular speed, so all the energy is rotational.
+    assert np.isclose(parts.getKinematicKappa(), 1.)
 
 
 def test_kappa_without_kinetic_energy():

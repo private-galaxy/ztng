@@ -1,12 +1,14 @@
 """Run one function over many inputs, optionally in parallel."""
 
+from typing import Any
 from joblib import Parallel, delayed, parallel_backend
 from tqdm import tqdm
 
 
 def parallelFunction(
         function, inputs,
-        parallel=True, n_jobs=-1, backend='loky', verbose=10):
+        parallel=True, n_jobs=-1, backend='loky',
+        verbose=10) -> list[Any]:
     """Apply function to every input and return the outputs in order.
     A tuple or a list input is unpacked as positional arguments, anything
     else is passed as the single argument.

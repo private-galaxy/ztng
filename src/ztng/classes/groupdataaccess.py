@@ -66,5 +66,10 @@ class SubhaloDataAccess:
 
     def getTree(self, treeType):
         """ Get the merger tree of this subhalo. """
-        return auto.getSubhaloTree(
+        tree = auto.getSubhaloTree(
             self.simName, self.snapnum, self.sfid, treeType)
+        if tree is None:
+            raise ValueError(
+                f'subhalo {self.sfid} at snapshot {self.snapnum} is not in a '
+                f'{treeType} tree')
+        return tree

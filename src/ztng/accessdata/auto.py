@@ -7,8 +7,14 @@ web-based API (see https://www.tng-project.org/data/docs/api/) when the local
 copy is missing.
 """
 
+from functools import cache
+
+import numpy as np
+
 from . import local
 from . import online
+from .utils import MIN_SNAPNUM
+from .utils import MAX_SNAPNUM
 
 
 def getSnapHeader(simName, snapnum):
@@ -27,12 +33,58 @@ def getSnapRedshift(simName, snapnum):
     return redshift
 
 
+@cache
+def _getSnapRedshifts(simName):
+    """ Get the redshift of every snapshot. """
+    return np.array([getSnapRedshift(simName, snapnum)
+                     for snapnum in range(MIN_SNAPNUM, MAX_SNAPNUM + 1)])
+
+
+def getSnapNumByRedshift(simName, redshift):
+    """ Get the snapshot number that a redshift falls in.
+
+    The snapshot closer to z = 0 is the one returned, so a redshift between
+    snapshot n - 1 and snapshot n gives n.
+    """
+    redshifts = _getSnapRedshifts(simName)
+    # the redshift falls as the snapshot number grows, so the negated table
+    # rises and searchsorted finds the first snapshot that is not beyond the
+    # redshift
+    snapnum = np.clip(np.searchsorted(
+        -redshifts, -np.asanyarray(redshift), side='left'),
+        MIN_SNAPNUM, MAX_SNAPNUM)
+    return snapnum.item() if snapnum.ndim == 0 else snapnum
+
+
 def getSnapLookbackTime(simName, snapnum):
     """ Get the lookback time [Gyr] corresponding to the given snapshot. """
     cosmo = online.getSimCosmology(simName)
     redshift = getSnapRedshift(simName, snapnum)
     lbtime = cosmo.lookback_time(redshift).value
     return lbtime
+
+
+@cache
+def _getSnapLookbackTimes(simName):
+    """ Get the lookback time [Gyr] of every snapshot. """
+    return np.array([getSnapLookbackTime(simName, snapnum)
+                     for snapnum in range(MIN_SNAPNUM, MAX_SNAPNUM + 1)])
+
+
+def getSnapNumByLookbackTime(simName, lbtime):
+    """ Get the snapshot number that a lookback time [Gyr] falls in.
+
+    The snapshot closer to z = 0 is the one returned, so a lookback time
+    between snapshot n - 1 and snapshot n gives n.
+    """
+    lbtimes = _getSnapLookbackTimes(simName)
+    # the lookback time falls as the snapshot number grows, so the negated
+    # table rises and searchsorted finds the first snapshot that is not
+    # older than the lookback time
+    snapnum = np.clip(np.searchsorted(
+        -lbtimes, -np.asanyarray(lbtime), side='left'),
+        MIN_SNAPNUM, MAX_SNAPNUM)
+    return snapnum.item() if snapnum.ndim == 0 else snapnum
 
 
 def getSubhaloInfo(simName, snapnum, sfid):

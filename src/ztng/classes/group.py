@@ -331,7 +331,7 @@ class Group:
             self, parts,
             with_physical_units=False,
             input_enclosed_mass=False,
-            center='object') -> Any:
+            center='object') -> 'Particles':
         """ Create an instance of the class Particles.
 
         Note: without with_physical_units, the arrays stay in the units of
@@ -346,8 +346,9 @@ class Group:
                 'parts has no count: taking it from the length of Masses. ',
                 stacklevel=2)
             parts['count'] = len(parts['Masses'])
+        # if the selection is empty, return the dict directly, not an instance
         if int(parts['count']) == 0:
-            return parts
+            return parts  # pyright: ignore[reportReturnType]
 
         # preparing
         cosmo = self.cosmology
@@ -407,9 +408,9 @@ class Group:
         # create the Particles instance
         parts = Particles(masses, coordinates, velocities,
                           center_position, center_velocity,
-                          enclosed_mass=enclosed_mass,
                           box_length=box_length)
         parts.ids = ids
+        parts.enclosed_mass = enclosed_mass
 
         return parts
 
@@ -502,8 +503,11 @@ class Group:
                 stars[key] = np.array([], dtype=float)
         # stars: stellar photometrics and luminosities
         if self.inFullSnap():
+            # a selection with no particles comes back without the field
+            photometrics = stars['GFM_StellarPhotometrics'] \
+                if stars['count'] > 0 else np.zeros((0, 8))
             for idx, band in enumerate(list('UBVKgriz')):
-                magnitude = stars['GFM_StellarPhotometrics'][:, idx]  # mag
+                magnitude = photometrics[:, idx]  # mag
                 stars[f'GFM_StellarPhotometrics_{band}'] = magnitude
                 stars[f'StellarLuminosities_{band}'] = \
                     absoluteMagnitudeToLuminosity(magnitude, band)
@@ -513,13 +517,16 @@ class Group:
             self, birth_lbtime_range=(0., np.inf), **kwargs):
         """ Get the stars whose birth lookback time falls in a range.
         (A lookback time [Gyr] is cosmo.lookback_time(redshift).value, counted
-        from z=0. The range is inclusive, and it may be given in either order.)
+        from z=0.)
         """
         stars = self.getRealStars(**kwargs)
         min_lbtime = np.min(birth_lbtime_range)
         max_lbtime = np.max(birth_lbtime_range)
+        # the lower bound is inclusive and the upper one is exclusive,
+        # so that a star belongs to one snapshot only, and the range may be
+        # given in either order.
         cond = ((stars['BirthLookbackTime'] >= min_lbtime)
-                & (stars['BirthLookbackTime'] <= max_lbtime))
+                & (stars['BirthLookbackTime'] < max_lbtime))
         _selectParts(stars, cond)
         return stars
 

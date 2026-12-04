@@ -12,8 +12,10 @@
 from .arguments import updateKwargs
 from .astrophysics import COOLING_TIME_CONVENTIONS
 from .astrophysics import absoluteMagnitudeToLuminosity
+from .astrophysics import getCircularSpecificAngularMomentum
 from .astrophysics import getCoolingTime
 from .astrophysics import getGravitationalEnergy
+from .astrophysics import getSphericallyAveragedPotential
 from .astrophysics import getPartsGravitationalEnergy
 from .astrophysics import internalEnergyToTemperature
 from .coords import (
@@ -52,7 +54,9 @@ __all__ = [
     'getCoolingTime',
     'getEnclosedMass',
     'getGravitationalEnergy',
+    'getCircularSpecificAngularMomentum',
     'getPartsGravitationalEnergy',
+    'getSphericallyAveragedPotential',
     'getRotationTransformationMatrix',
     'haloVelocityUnit',
     'internalEnergyToTemperature',

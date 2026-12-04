@@ -502,6 +502,20 @@ def test_gravitational_energy_of_a_pair():
     assert np.allclose(plain.value, energy.value, rtol=1e-12)
 
 
+def test_the_softening_enters_in_quadrature():
+    """Two particles one softening apart hold -G m1 m2 / (sqrt2 softening)."""
+    masses = np.array([1e10, 3e10]) * units.M_sun
+    re_coor = np.array([[0., 0., 0.], [0., 0., 2.]]) * units.kpc
+    # r = softening = 2 kpc, so the Plummer distance is sqrt(2) * 2 kpc; a
+    # softening added to the separation instead would give 4 kpc
+    expected = -const.G * masses[0] * masses[1] / (
+        np.sqrt(2.) * 2. * units.kpc)
+    got = tools.getPartsGravitationalEnergy(
+        masses, re_coor, softening=2. * units.kpc)
+    assert np.allclose(got.to_value(expected.unit),
+                       expected.to_value(expected.unit), rtol=1e-12)
+
+
 def test_gravitational_energy_matches_a_loop():
     """Every value is the energy of one particle in the field of the rest."""
     rng = np.random.default_rng(7)
@@ -603,6 +617,92 @@ def test_parallel_function():
         assert 'NoneType' in str(error)
     else:
         raise AssertionError('The TypeError should reach the caller')
+
+
+def _plummer_profile(total_mass=1.e11, scale=3., count=100000):
+    """Return radii and masses that carry equal fractions of the mass."""
+    u = (np.arange(count) + 0.5) / count
+    radius = scale / np.sqrt(u**(-2. / 3.) - 1.)
+    return radius, np.full(count, total_mass / count), total_mass, scale
+
+
+def test_the_spherically_averaged_potential_of_a_plummer_sphere():
+    """The shell sum reproduces the analytic Plummer potential."""
+    radius, mass, total_mass, scale = _plummer_profile()
+    G = const.G.to_value(units.kpc * (units.km / units.s)**2 / units.M_sun)
+    got = tools.getSphericallyAveragedPotential(
+        mass * units.Msun, radius * units.kpc)
+    want = -G * total_mass / np.sqrt(radius**2. + scale**2.)
+    # away from the centre, where the sampled profile is coarse
+    keep = (radius > 0.3) & (radius < 30.)
+    assert np.allclose(got.to_value(units.km**2 / units.s**2)[keep],
+                       want[keep], rtol=1e-6)
+    # a zero distance would divide by zero, and the message names it
+    try:
+        tools.getSphericallyAveragedPotential(
+            mass[:1] * units.Msun, np.zeros(1) * units.kpc)
+    except ValueError as error:
+        assert 're_dist' in str(error)
+    else:
+        raise AssertionError('A zero distance should reach the caller')
+
+
+def test_the_circular_orbit_of_a_plummer_sphere():
+    """The angular momentum at an energy follows the analytic Plummer one."""
+    radius, mass, total_mass, scale = _plummer_profile()
+    G = const.G.to_value(units.kpc * (units.km / units.s)**2 / units.M_sun)
+    # the analytic circular orbit at a radius
+    r = np.logspace(np.log10(radius.min()), np.log10(radius.max()), 20000)
+    v_c2 = G * total_mass * r**2. / (r**2. + scale**2.)**1.5
+    e_c = -G * total_mass / np.sqrt(r**2. + scale**2.) + 0.5 * v_c2
+    j_c = r * np.sqrt(v_c2)
+    assert np.all(np.diff(e_c) > 0.), 'the analytic curve must increase'
+    # Away from both ends: the centre is where the sampled mass profile is
+    # coarse, and the tail is where the circular radius reacts extremely to
+    # a change of energy, so neither can be compared tightly.
+    pick = np.where((r > 0.3) & (r < 30.))[0][::50]
+    got = tools.getCircularSpecificAngularMomentum(
+        radius * units.kpc, mass * units.Msun,
+        e_c[pick] * units.km**2 / units.s**2)
+    unit = units.kpc * units.km / units.s
+    assert np.allclose(got.to_value(unit), j_c[pick], rtol=1e-2)
+
+
+def test_the_circular_orbit_far_out_is_a_kepler_one():
+    """Beyond the outermost particle, j = G M / sqrt(2 |E|) exactly."""
+    distances = np.array([1., 2., 3., 4.]) * units.kpc
+    masses = np.full(4, 2.5e10) * units.Msun
+    energy = -1.e4 * units.km**2 / units.s**2
+    got = tools.getCircularSpecificAngularMomentum(distances, masses, energy)
+    G = const.G.to_value(units.kpc * (units.km / units.s)**2 / units.M_sun)
+    want = G * 1.e11 / np.sqrt(2. * 1.e4)  # kpc km/s
+    unit = units.kpc * units.km / units.s
+    assert np.isclose(got.to_value(unit), want, rtol=1e-12)
+    # An unbound energy has no circular orbit, and an undefined energy has
+    # none either, so both stay undefined.
+    out = tools.getCircularSpecificAngularMomentum(
+        distances, masses, np.array([1.e4, np.nan]) * energy.unit)
+    assert np.all(np.isnan(out))
+
+
+def test_a_circular_orbit_needs_a_positive_radius():
+    """A zero distance has no circular orbit, and the message says so."""
+    masses = np.full(2, 1.e10) * units.Msun
+    energy = -1.e4 * units.km**2 / units.s**2
+    try:
+        tools.getCircularSpecificAngularMomentum(
+            np.array([0., 1.]) * units.kpc, masses, energy)
+    except ValueError as error:
+        assert 'dist' in str(error)
+    else:
+        raise AssertionError('A zero distance should reach the caller')
+    try:
+        tools.getCircularSpecificAngularMomentum(
+            np.array([]) * units.kpc, np.array([]) * units.Msun, energy)
+    except ValueError as error:
+        assert 'empty' in str(error)
+    else:
+        raise AssertionError('An empty profile should reach the caller')
 
 
 def test_update_kwargs():

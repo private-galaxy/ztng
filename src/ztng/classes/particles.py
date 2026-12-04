@@ -9,6 +9,7 @@ from astropy import units
 
 from ..tools import (
     divide,
+    getCircularSpecificAngularMomentum,
     getContainCertainFractionRadius,
     getContainCertainValueRadius,
     getRotationTransformationMatrix,
@@ -17,12 +18,15 @@ from ..tools import (
 
 G = const.G  # pyright: ignore
 
+# the recipes that getCircularities() knows
+_CIRCULARITY_DEFINITIONS = ('scannapieco', 'abadi')
+
 
 class Particles:
 
     def __init__(self, masses, coordinates, velocities,
                  center_position=None, center_velocity=None,
-                 enclosed_mass=None, box_length=None):
+                 box_length=None):
         masses = np.asanyarray(masses)
         coordinates = np.asanyarray(coordinates)
         velocities = np.asanyarray(velocities)
@@ -62,14 +66,22 @@ class Particles:
             self.re_coor = processingPbcRelativeCoord(self.re_coor, box_length)
         self.re_vel = self.velocities - self.center_velocity
         self.re_dist = np.linalg.norm(self.re_coor, axis=1)
-        # The mass enclosed within the radius of every particle, M(<r).
+        # the particle IDs, copied from parts when it holds them
+        self.ids: Any = None
+        # The mass enclosed within the radius of every particle, M(<r),
+        # filled in by getPartsInstance() and needed by getCircularities().
         # It counts every component of the galaxy inside that radius, not
         # the particles of this instance: an instance built from stars
         # only still needs the gas and the dark matter inside each
         # stellar radius.
-        self.enclosed_mass = enclosed_mass
-        # the particle IDs, filled in when needed
-        self.ids = None
+        self.enclosed_mass: Any = None
+        # the energies, filled in by the methods that compute them
+        self.kinetic_energy: Any = None
+        self.gravitational_energy: Any = None
+        self.mechanical_energy: Any = None
+        self.binding_energy: Any = None
+        # the circularities, filled in by getPartsCircularities()
+        self.circularities: Any = None
 
     def getContainCertainMassRadius(self, target_mass):
         """Get the radius that contains a given mass."""
@@ -130,32 +142,67 @@ class Particles:
         per_part_jz_sign[per_part_jz < 0.] = -1.
         return per_part_jz_sign
 
-    def getCircularities(self):
+    def getCircularities(self, definition='scannapieco', source=None):
         """Get jz / j_circ of every particle.
-        (Scannapieco et al. 2009, 2012.)
+        (With 'scannapieco' (Scannapieco et al. 2009, 2012), j_circ is the
+        circular orbit at the same radius, sqrt(G M(<r) r), and needs
+        enclosed_mass. With 'abadi' (Abadi et al. 2003, and Sales et al.
+        2012 after it), j_circ is the circular orbit at the same binding
+        energy, and needs mechanical_energy and source, the instance that
+        holds the potential the energy came from. Everything either
+        definition reads must be in physical units, because j_circ comes
+        from G, which carries units.)
         """
-        if self.enclosed_mass is None:
+        if definition == 'scannapieco':
+            if self.enclosed_mass is None:
+                raise ValueError(
+                    'Circularity by radius needs the mass enclosed within '
+                    'the radius of every particle, not the sum of the '
+                    'masses of this instance.')
+            if not (isinstance(self.enclosed_mass, units.Quantity)
+                    and isinstance(self.re_dist, units.Quantity)):
+                raise TypeError(
+                    'enclosed_mass and the coordinates must be astropy '
+                    'quantities in physical units, because j_circ = '
+                    'sqrt(G M(<r) r) is computed from G, which carries '
+                    'units.')
+            # The circular velocity is sqrt(G * M(<r) / r), and the circular
+            # angular momentum is r * v_circ, i.e. sqrt(G * M(<r) * r)
+            enclosed = G * self.enclosed_mass * self.re_dist
+            per_part_jcirc: Any = np.sqrt(enclosed)
+        elif definition == 'abadi':
+            if self.mechanical_energy is None:
+                raise ValueError(
+                    'Circularity by energy needs the mechanical energy of '
+                    'every particle, which getPartsEnergy() fills in.')
+            if source is None:
+                raise ValueError(
+                    'Circularity by energy needs source, the instance that '
+                    'holds the potential the energy came from.')
+            if not (isinstance(self.mechanical_energy, units.Quantity)
+                    and isinstance(self.masses, units.Quantity)
+                    and isinstance(source.masses, units.Quantity)
+                    and isinstance(source.re_dist, units.Quantity)):
+                raise TypeError(
+                    'Circularity by energy needs the mechanical energy, the '
+                    'masses and the distances as astropy quantities in '
+                    'physical units, because the circular orbit at an '
+                    'energy is computed from G, which carries units.')
+            per_part_jcirc = getCircularSpecificAngularMomentum(
+                source.re_dist, source.masses,
+                self.mechanical_energy / self.masses)
+        else:
             raise ValueError(
-                'Circularity needs the mass enclosed within the radius of '
-                'every particle, not the sum of the masses of this '
-                'instance.')
-        if not (isinstance(self.enclosed_mass, units.Quantity)
-                and isinstance(self.re_dist, units.Quantity)):
-            raise TypeError(
-                'enclosed_mass and the coordinates must be astropy '
-                'quantities in physical units, because j_circ = '
-                'sqrt(G M(<r) r) is computed from G, which carries units.')
+                f'definition must be one of {_CIRCULARITY_DEFINITIONS}, not '
+                f'{definition!r}')
         per_part_jz = self.getPerParticleJz()
-        # The circular velocity is sqrt(G * M(<r) / r), and
-        # the circular angular momentum is r * v_circ, i.e. sqrt(G * M(<r) * r)
-        enclosed = G * self.enclosed_mass * self.re_dist
-        per_part_jcirc: Any = np.sqrt(enclosed)
         circularities: Any = divide(per_part_jz, per_part_jcirc)
         return circularities.to(units.dimensionless_unscaled).value
 
     def getKinematicBulgeFraction(self):
         """Get twice the mass fraction of particles with jz < 0.
-        (Scannapieco et al. 2009, 2012.)
+        (Scannapieco et al. 2009, 2012. A nan when the total angular momentum
+        is zero, because then jz has no direction.)
         """
         per_part_jz_sign = self.getPerParticleJzSign()
         # No finite sign means the total angular momentum is zero.
@@ -172,10 +219,12 @@ class Particles:
 
     def getKinematicDiscFraction(self, circ_lower_limit=0.7):
         """Get the mass fraction of particles above the circularity limit.
-        (Scannapieco et al. 2009, 2012.)
+        (Scannapieco et al. 2009, 2012. A nan when the circularity is
+        undefined for every particle, because the total angular momentum is
+        zero.)
         """
         circularities = self.getCircularities()
-        # No finite sign means the total angular momentum is zero.
+        # No finite circularity means the total angular momentum is zero.
         if np.all(~np.isfinite(circularities)):
             return np.nan
         cond = (circularities > circ_lower_limit)
@@ -189,25 +238,30 @@ class Particles:
 
     def getKinematicKappa(self):
         """Get the rotational kinetic energy over the total kinetic energy.
-        (Sales et al. 2012.)
+
+        See Sales et al. 2012 and Rodriguez-Gomez et al. 2017 for details.
         """
-        # The rotational kinetic energy is 1/2 * m * (jz / r)^2, and
+        # The rotational kinetic energy is 1/2 * m * (jz / R)^2, and
         # the total kinetic energy is 1/2 * m * v^2.
         # the kappa is the fraction of the rotational kinetic energy,
         # i.e. K_rot / K.
         per_part_jz = self.getPerParticleJz()
         per_part_r = self.re_dist
+        # R = |r| sin(theta), so that jz / R is the azimuthal velocity.
+        # (i.e., R is the distance to the rotation axis, theta is the angle
+        # between the position vector and the angular momentum vector)
+        ang_mom = self.getAngularMomentum(specific=True, stack=True)
+        cos_theta = np.matmul(self.re_coor, divide(
+            ang_mom, np.linalg.norm(ang_mom))) / per_part_r
+        per_part_R = per_part_r * np.sqrt(1. - np.power(cos_theta, 2.))
         per_part_v = np.linalg.norm(self.re_vel, axis=1)
         per_part_m = self.masses
-        per_part_vphi = divide(per_part_jz, per_part_r)
+        per_part_vphi = divide(per_part_jz, per_part_R)
         K_rot = np.nansum((1. / 2.) * per_part_m
                           * np.power(per_part_vphi, 2.))
         K = np.nansum((1. / 2.) * per_part_m * np.power(per_part_v, 2.))
-        if K > 0.:
-            kappa = K_rot / K
-            return (kappa * units.dimensionless_unscaled).value
-        else:
-            return np.nan
+        kappa = divide(K_rot, K)
+        return (kappa * units.dimensionless_unscaled).value
 
     def getRotationTransformationMatrix(self):
         """Get the matrix that rotates these particles to a face-on view.
