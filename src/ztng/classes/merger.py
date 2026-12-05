@@ -44,8 +44,8 @@ def prune(simName, tree, lbtime_window):
 def _foldMassRatio(next_mass, main_mass):
     """The smaller mass over the larger one, so the ratio lies in [0, 1]."""
     with np.errstate(divide='ignore', invalid='ignore'):
-        ratio = next_mass / main_mass
-        return np.minimum(ratio, 1. / ratio)
+        ratio = np.divide(next_mass, main_mass)
+        return np.minimum(ratio, np.divide(1., ratio))
 
 
 def _getPartsAngularMomentum(subhalo, **kwargs):
