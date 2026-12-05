@@ -83,4 +83,6 @@ def leastSquarePlaneFitting(xs, ys, zs):
     param, _, _, _ = np.linalg.lstsq(mat, zs, rcond=None)
     # For the plane a*x + b*y - z + d = 0, the normal vector is (a, b, -1).
     normal = np.array([param[0], param[1], -1])
+    # Normalize the normal vector to have unit length.
+    normal = normal / np.linalg.norm(normal)
     return param, normal

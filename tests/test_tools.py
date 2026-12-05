@@ -161,7 +161,8 @@ def test_plane_fitting():
     zs = 2. * xs - 3. * ys + 0.5
     param, normal = tools.leastSquarePlaneFitting(xs, ys, zs)
     assert np.allclose(param, [2., -3., 0.5])
-    assert np.allclose(normal, [2., -3., -1.])
+    assert np.allclose(normal, [2., -3., -1.] / np.sqrt(14.))
+    assert np.isclose(np.linalg.norm(normal), 1.)
     # Three known planes, and a normal that is perpendicular to each one.
     for a, b, d in [(2., -3., 0.5), (0., 1., -2.), (1.5, 0., 3.)]:
         zs = a * xs + b * ys + d

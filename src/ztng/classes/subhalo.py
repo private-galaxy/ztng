@@ -39,6 +39,7 @@ _POTENTIAL_SOURCES = ('subhalo', 'halo')
 
 # the definitions of a merger mass ratio: the prefix of its column, capitalized
 _MASS_RATIO_DEFINITIONS = ('maxPast', 'tmax')
+_MISALIGNMENT_WEIGHT_DEFINITIONS = ('insitu', 'growth')
 
 
 def _getBranchInTree(tree, index, partType, massType):
@@ -387,6 +388,80 @@ class Subhalo(SubhaloDataAccess, Group):
         misalignment_angle = getAngleBetween(
             L_stars, L_sfgas, angle_unit='degree').value
         return misalignment_angle
+
+    def getStarFormationMassWeightedMisalignmentAngle(
+            self, definition='insitu', within_ckpch='R200',
+            parallel=True, n_jobs=-1, backend='loky', **kwargs):
+        """ Get the mass-weighted star-formation misalignment angle [degree]
+        over the main progenitor branch of this subhalo. The weight of a
+        snapshot is the stellar mass formed between it and the previous
+        one, so 'insitu' counts the stars that formed in the branch and
+        survive today, and 'growth' counts the stellar mass growth between
+        the two snapshots, which is the form of Zeng et al. 2024 apart from
+        the division by the sum of the weights of the rows that have an
+        angle. Note that this can be negative when the galaxy loses stars.
+        The angle measures how misaligned the star formation of a galaxy built
+        in situ was; for an ex-situ dominated galaxy, whose stars mostly formed
+        elsewhere, thus this misalignment angle means little.
+        """
+        if definition not in _MISALIGNMENT_WEIGHT_DEFINITIONS:
+            raise ValueError(
+                'definition must be one of '
+                f'{_MISALIGNMENT_WEIGHT_DEFINITIONS}, not {definition!r}')
+        tree = self.getTree('sublink_mpb')
+
+        def get_angle(simName, snapnum, sfid):
+            subhalo = Subhalo(simName, snapnum, sfid)
+            return (subhalo.lookbacktime,
+                    subhalo.getStarFormationMisalignmentAngle(
+                        within_ckpch=within_ckpch, **kwargs))
+
+        inputs = [(self.simName, int(snapnum), int(sfid))
+                  for snapnum, sfid in zip(tree['SnapNum'],
+                                           tree['SubfindID'])]
+        outputs = parallelFunction(
+            get_angle, inputs,
+            parallel=parallel, n_jobs=n_jobs, backend=backend)
+        lookbacktimes = np.array([output[0] for output in outputs],
+                                 dtype=float)
+        angles = np.array([output[1] for output in outputs], dtype=float)
+        # one weight per interval between two snapshots of the branch
+        if definition == 'growth':
+            mass = tree['SubhaloMassType'][:, il.util.partTypeNum('stars')]
+            # the z = 0 mass is the denominator, so a galaxy without stars
+            # has no growth fraction
+            if not mass[0] > 0.:
+                return np.nan
+            weights = (mass[:-1] - mass[1:]) / mass[0]
+            angles = angles[:-1]
+        else:
+            stars = self.getStarsBirthOrigin(
+                within_ckpch=within_ckpch, parallel=parallel,
+                n_jobs=n_jobs, backend=backend)
+            # an empty selection holds no mass, so it has no fraction either
+            if stars['count'] == 0:
+                return np.nan
+            # BirthInSitu holds 1., 0. or nan, so any threshold in (0, 1)
+            # picks the stars that formed in the branch
+            keep = stars['BirthInSitu'] > 0.5
+            birth = stars['BirthLookbackTime'][keep]
+            masses = stars['Masses'][keep]
+            if len(birth) == 0:
+                return np.nan
+            bins = np.append(lookbacktimes, np.inf)
+            weights = np.array([np.sum(masses[(birth >= bins[idx])
+                                              & (birth < bins[idx + 1])])
+                                for idx in range(len(lookbacktimes))])
+            weights = weights / np.sum(weights)
+        valid = np.isfinite(angles) & np.isfinite(weights)
+        if not np.any(valid):
+            return np.nan
+        # the weights of the rows that have an angle; they can be negative
+        # when the galaxy loses stars, so a non-positive total leaves no mean
+        total = np.sum(weights[valid])
+        if not total > 0.:
+            return np.nan
+        return float(np.sum((weights * angles)[valid]) / total)
 
     # environment
 

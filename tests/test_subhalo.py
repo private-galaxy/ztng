@@ -816,6 +816,110 @@ def test_the_stellar_circularities_are_read():
         restore()
 
 
+class _BranchRow:
+    """A subhalo of the main progenitor branch, with a given angle."""
+
+    def __init__(self, lookbacktime, angle):
+        self.lookbacktime = lookbacktime
+        self.angle = angle
+
+    def getStarFormationMisalignmentAngle(self, within_ckpch, **kwargs):
+        return self.angle
+
+
+def misalignment_tree(snapnums, star_masses=None):
+    """A main progenitor branch of the given snapshots."""
+    count = len(snapnums)
+    tree = {'SnapNum': np.array(snapnums),
+            'SubfindID': np.zeros(count, dtype=int)}
+    if star_masses is not None:
+        mass = np.zeros((count, 6))
+        mass[:, 4] = star_masses
+        tree['SubhaloMassType'] = mass
+    return tree
+
+
+def weighted_angle(tree, rows, definition, stars=None):
+    """Call the weighted angle with stand-in rows of the branch."""
+    subhalo = Subhalo.__new__(Subhalo)  # nothing is read, so no __init__
+    subhalo.simName = 'TNG100-1'
+    subhalo.snapnum = 99
+    subhalo.sfid = 7
+    subhalo.getTree = lambda treeType: tree
+    if stars is not None:
+        subhalo.getStarsBirthOrigin = lambda **kwargs: stars
+    restore = patch(subhaloModule, 'Subhalo',
+                    lambda simName, snapnum, sfid: rows[int(snapnum)])
+    try:
+        return subhalo.getStarFormationMassWeightedMisalignmentAngle(
+            definition=definition, parallel=False)
+    finally:
+        restore()
+
+
+def branch_rows(snapnums, lookbacktimes, angles):
+    """One stand-in per snapshot of the branch."""
+    return {int(snap): _BranchRow(float(lbtime), float(angle))
+            for snap, lbtime, angle in zip(snapnums, lookbacktimes, angles)}
+
+
+_INSITU_STARS = {'count': 4,
+                 'Masses': np.array([1., 1., 1., 1.]),
+                 'BirthLookbackTime': np.array([0.5, 1.5, 3., 5.]),
+                 'BirthInSitu': np.ones(4)}
+
+
+def test_an_unknown_misalignment_weight_definition_is_an_error():
+    """A definition the code does not know is refused before any work."""
+    with pytest.raises(ValueError, match='insitu'):
+        weighted_angle(misalignment_tree([99]), {}, 'sales')
+
+
+def test_the_insitu_weights_hold_every_star():
+    """The last interval counts the stars older than the oldest snapshot."""
+    tree = misalignment_tree([99, 90, 80])
+    rows = branch_rows([99, 90, 80], [0., 2., 4.], [10., 20., 30.])
+    assert weighted_angle(tree, rows, 'insitu', stars=_INSITU_STARS) == 17.5
+
+
+def test_the_insitu_weights_drop_an_accreted_star():
+    """A star that formed elsewhere does not weigh its birth time."""
+    tree = misalignment_tree([99, 90, 80])
+    rows = branch_rows([99, 90, 80], [0., 2., 4.], [10., 20., 30.])
+    stars = {'count': 2,
+             'Masses': np.array([1., 3.]),
+             'BirthLookbackTime': np.array([0.5, 5.]),
+             'BirthInSitu': np.array([1., 0.])}
+    assert weighted_angle(tree, rows, 'insitu', stars=stars) == 10.
+
+
+def test_the_growth_weights_can_be_negative():
+    """The form of Zeng et al. 2024 subtracts a loss of stellar mass."""
+    tree = misalignment_tree([99, 90, 80, 70], [10., 12., 5., 0.])
+    rows = branch_rows([99, 90, 80, 70], [0., 2., 4., 6.],
+                       [30., 60., 90., 0.])
+    # weights (-0.2, 0.7, 0.5) against angles (30, 60, 90)
+    assert weighted_angle(tree, rows, 'growth') == 81.
+
+
+def test_a_missing_angle_takes_its_weight_away():
+    """A snapshot without an angle is left out of the mean and the weights."""
+    tree = misalignment_tree([99, 90, 80])
+    rows = branch_rows([99, 90, 80], [0., 2., 4.], [10., np.nan, 30.])
+    assert abs(weighted_angle(tree, rows, 'insitu', stars=_INSITU_STARS)
+               - 12.5 / 0.75) < 1e-12
+
+
+def test_a_galaxy_without_stars_has_no_weighted_angle():
+    """No star means no weight, not a weight of zero."""
+    tree = misalignment_tree([99, 90], [0., 0.])
+    rows = branch_rows([99, 90], [0., 2.], [10., 20.])
+    empty = {'count': 0, 'Masses': np.array([]),
+             'BirthLookbackTime': np.array([]), 'BirthInSitu': np.array([])}
+    assert np.isnan(weighted_angle(tree, rows, 'insitu', stars=empty))
+    assert np.isnan(weighted_angle(tree, rows, 'growth'))
+
+
 if __name__ == '__main__':
     checks = [obj for name, obj in sorted(globals().items())
               if name.startswith('test_') and callable(obj)]
