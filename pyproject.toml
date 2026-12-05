@@ -33,7 +33,6 @@ dependencies = [
     "illustris_python",
     "joblib",
     "tqdm",
-    # TODO: one dependency of ztng.classes is not public yet.
 ]
 
 [project.optional-dependencies]

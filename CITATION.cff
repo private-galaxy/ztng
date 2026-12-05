@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use ztng in your work, please cite it as below."
+authors:
+  - family-names: ZENG
+    given-names: Guangquan
+    email: guangquan.zeng@outlook.com
+title: "ztng: tools for the IllustrisTNG simulations"
+license: MIT
+repository-code: "https://github.com/private-galaxy/ztng"
