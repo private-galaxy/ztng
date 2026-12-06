@@ -492,7 +492,6 @@ class Subhalo(SubhaloDataAccess, Group):
         if np.sum(cond) < N_gal:
             return np.nan
         re_coor = all_subhaloes['SubhaloPos'][cond] - self.info['SubhaloPos']
-        # the distance wraps around the box
         box_length = self.getSimMeta()['boxsize']  # ckpc/h
         re_coor = processingPbcRelativeCoord(re_coor, box_length)
         re_dist = np.linalg.norm(re_coor, axis=1)  # ckpc/h
@@ -501,15 +500,18 @@ class Subhalo(SubhaloDataAccess, Group):
         r_volume = np.partition(re_dist, N_gal - 1)[N_gal - 1]
         return N_gal / ((4. / 3.) * np.pi * (r_volume**3.))
 
-    def getNeighborsID(self, within_radius):
+    def getNeighborsID(self, within_radius, all_subhaloes_this_snap=None):
         """ Get the Subfind IDs of the subhaloes within within_radius, in
         comoving ckpc/h.
-        (Needs the whole subhalo catalog of this snapshot; the distance wraps
-        around the box.)
+        (Needs the whole subhalo catalog of this snapshot. Pass
+        all_subhaloes_this_snap to avoid reading it once per galaxy.)
         """
-        # a single field comes back as an array, not as a dict
-        positions = il.groupcat.loadSubhalos(
-            self.basePath, self.snapnum, fields=['SubhaloPos'])
+        if all_subhaloes_this_snap is None:
+            # a single field comes back as an array, not as a dict
+            positions = il.groupcat.loadSubhalos(
+                self.basePath, self.snapnum, fields=['SubhaloPos'])
+        else:
+            positions = all_subhaloes_this_snap['SubhaloPos']
         box_length = self.getSimMeta()['boxsize']  # ckpc/h
         re_coor = processingPbcRelativeCoord(
             positions - self.info['SubhaloPos'], box_length)

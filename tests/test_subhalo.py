@@ -789,6 +789,21 @@ def test_the_neighbours_within_a_radius():
         restore()
 
 
+def test_a_catalog_already_read_is_reused():
+    """A catalog passed in is used; the snapshot is not read again."""
+    positions = np.array([[5., 5., 5.], [10., 5., 5.], [995., 5., 5.]])
+    catalog = {'SubhaloPos': positions}
+    restore = patch(il.groupcat, 'loadSubhalos',
+                    lambda basePath, snapnum, fields: 1. / 0.)
+    try:
+        subhalo = fakeSubhalo(sfid=0)
+        assert np.array_equal(
+            subhalo.getNeighborsID(20., all_subhaloes_this_snap=catalog),
+            np.array([1, 2]))
+    finally:
+        restore()
+
+
 def test_a_named_radius_becomes_a_number():
     """A named radius resolves against the bases that getParts uses."""
     fake = types.SimpleNamespace(
