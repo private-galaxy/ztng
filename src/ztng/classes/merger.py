@@ -53,7 +53,7 @@ def _getPartsAngularMomentum(subhalo, **kwargs):
     both in physical units."""
     parts = subhalo.getParts(**kwargs)
     if parts['count'] > 0:
-        particles = subhalo.getPartsInstance(parts, with_physical_units=True)
+        particles = subhalo.getPartsInstance(parts, with_unit=True)
         L = particles.getAngularMomentum(specific=False, stack=True)
         mass = np.sum(particles.masses)
     else:

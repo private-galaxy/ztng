@@ -122,7 +122,7 @@ class Halo(HaloDataAccess, Group):
         tools.getPartsGravitationalEnergy takes the softening as an argument.)
         """
         parts = self.getAllParts(flatten=True)
-        particles = self.getPartsInstance(parts, with_physical_units=True)
+        particles = self.getPartsInstance(parts, with_unit=True)
         particles.gravitational_energy = getPartsGravitationalEnergy(
             particles.masses, particles.re_coor,
             softening=getSnapPhySoftening(self.simName, self.snapnum))

@@ -113,7 +113,7 @@ def test_the_center_of_the_parts_wraps_at_the_box_edge():
     not in the middle of the box."""
     group = edgeGroup()
     physics = group.getPartsInstance(
-        group.getParts('stars'), with_physical_units=False, center='parts')
+        group.getParts('stars'), with_unit=False, center='parts')
     center = np.asarray(physics.center_position, dtype=float)
     assert np.allclose(center, [0., 0., 0.]), center
     assert np.allclose(np.asarray(physics.re_coor, dtype=float)[:, 0],
@@ -133,17 +133,17 @@ def test_the_center_of_the_parts_is_their_mass_weighted_center():
     from ztng.classes.particles import Particles
     group = spinningGroup()
     parts = group.getParts('stars')
-    physics = group.getPartsInstance(parts, with_physical_units=True)
+    physics = group.getPartsInstance(parts, with_unit=True)
     # the same particles about their own center, built by hand
     direct = Particles(physics.masses, physics.coordinates,
                        physics.velocities, box_length=np.inf)
     want = direct.getAngularMomentum(specific=True, stack=True)
     got = group.getAngularMomentum(
-        partType='stars', specific=True, withUnit=False, center='parts')
+        partType='stars', specific=True, with_unit=False, center='parts')
     assert np.allclose(got, want.value, rtol=1e-12), (got, want)
     # the center of the object is a different answer for these stars
     about_object = group.getAngularMomentum(
-        partType='stars', specific=True, withUnit=False)
+        partType='stars', specific=True, with_unit=False)
     assert not np.allclose(about_object, got), (about_object, got)
 
 
@@ -154,16 +154,16 @@ def test_all_parts_without_a_particle_is_nan():
     assert np.all(np.isnan(got.value)), got
     assert str(got.unit) == 'km kpc / s', got.unit
     plain = group.getAllPartsAngularMomentum(within_ckpch=0.,
-                                             withUnit=False)
+                                             with_unit=False)
     assert np.all(np.isnan(plain)), plain
 
 
 def test_all_parts_about_the_center_of_all_the_particles():
     """center='parts' takes one center for every type together."""
     group = spinningGroup()
-    got = group.getAllPartsAngularMomentum(center='parts', withUnit=False)
+    got = group.getAllPartsAngularMomentum(center='parts', with_unit=False)
     physics = group.getPartsInstance(
-        group.getAllParts(flatten=True), with_physical_units=True,
+        group.getAllParts(flatten=True), with_unit=True,
         center='parts')
     want = physics.getAngularMomentum(specific=True, stack=True)
     assert np.allclose(got, want.value, rtol=1e-12), (got, want)

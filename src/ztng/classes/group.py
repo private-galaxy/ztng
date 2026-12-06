@@ -329,12 +329,12 @@ class Group:
 
     def getPartsInstance(
             self, parts,
-            with_physical_units=False,
+            with_unit=False,
             input_enclosed_mass=False,
             center='object') -> 'Particles':
         """ Create an instance of the class Particles.
 
-        Note: without with_physical_units, the arrays stay in the units of
+        Note: without with_unit, the arrays stay in the units of
         the data: masses in 1e10 Msun/h, positions in ckpc/h, and velocities
         converted to km/s. With input_enclosed_mass, the enclosed mass counts
         all types of particles, not only the ones in 'parts'. With
@@ -392,7 +392,7 @@ class Group:
                 parts_re_dist, all_re_dist, all_parts['Masses'])  # 1e10 Msun/h
 
         # convert the units to physical ones, if requested
-        if with_physical_units:
+        if with_unit:
             masses = masses * massUnit(cosmo.h)
             coordinates = coordinates \
                 * lengthUnit(cosmo.h, header['Time'])
@@ -736,7 +736,7 @@ class Group:
 
     # kinematic
 
-    def getAngularMomentum(self, partType, specific=True, withUnit=True,
+    def getAngularMomentum(self, partType, specific=True, with_unit=True,
                            norm=False, center='object', **kwargs):
         """ Get the (specific) angular momentum about a center.
         (center='object' measures about the minimum of the potential, the
@@ -763,14 +763,14 @@ class Group:
         parts = self.getParts(partType, **kwargs)
         if parts['count'] > 0:
             particles = self.getPartsInstance(
-                parts, with_physical_units=True, center=center)
+                parts, with_unit=True, center=center)
             ang_mom = particles.getAngularMomentum(
                 specific=specific, stack=True)
             ang_mom = ang_mom.to(unit=default_unit)  # pyright: ignore
         else:
             ang_mom = np.full(3, np.nan, dtype=float) * default_unit
 
-        if not withUnit:
+        if not with_unit:
             ang_mom = ang_mom.to_value(unit=default_unit)  # pyright: ignore
 
         if norm:
@@ -780,7 +780,7 @@ class Group:
 
     def getAllPartsAngularMomentum(
             self, within_ckpch=np.inf, specific=True, norm=False,
-            withUnit=True, center='object'):
+            with_unit=True, center='object'):
         """ Get the total (specific) angular momentum of all the types.
         (Every type goes into one system, so center='parts' takes the mass
         weighted center of all the particles together. That center can sit
@@ -803,11 +803,11 @@ class Group:
             ang_mom = np.full(3, np.nan) * default_unit
         else:
             particles = self.getPartsInstance(
-                all_parts, with_physical_units=True, center=center)
+                all_parts, with_unit=True, center=center)
             ang_mom = particles.getAngularMomentum(
                 specific=specific, stack=True)
             ang_mom = ang_mom.to(unit=default_unit)  # pyright: ignore
-        if not withUnit:
+        if not with_unit:
             ang_mom = ang_mom.to_value(unit=default_unit)  # pyright: ignore
         if norm:
             ang_mom = np.linalg.norm(ang_mom)

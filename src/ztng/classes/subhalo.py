@@ -130,14 +130,14 @@ class Subhalo(SubhaloDataAccess, Group):
                 f'{_POTENTIAL_SOURCES}, not {potential_source!r}')
         # getAllParts() always carries ParticleIDs, so source.ids is not None
         source = owner.getPartsInstance(
-            owner.getAllParts(flatten=True), with_physical_units=True)
+            owner.getAllParts(flatten=True), with_unit=True)
         source_potential = (getPartsGravitationalEnergy(
             source.masses, source.re_coor,
             softening=getSnapPhySoftening(self.simName, self.snapnum))
             / source.masses)
         # prepare
         particles = self.getPartsInstance(
-            parts, with_physical_units=True, input_enclosed_mass=False,
+            parts, with_unit=True, input_enclosed_mass=False,
             center='object')
         # kinetic energy
         particles.kinetic_energy = (
@@ -320,7 +320,7 @@ class Subhalo(SubhaloDataAccess, Group):
             return parts
         if definition == 'scannapieco':
             particles = self.getPartsInstance(
-                parts, with_physical_units=True, input_enclosed_mass=True)
+                parts, with_unit=True, input_enclosed_mass=True)
             source = None
         elif definition == 'abadi':
             particles: Any = self.getPartsEnergy(
@@ -328,7 +328,7 @@ class Subhalo(SubhaloDataAccess, Group):
             # the energy and the circular orbit must come from the same
             # potential, so the profile is that of the whole subhalo
             source = self.getPartsInstance(
-                self.getAllParts(flatten=True), with_physical_units=True)
+                self.getAllParts(flatten=True), with_unit=True)
         else:
             raise ValueError(
                 'definition must be one of '
@@ -356,7 +356,7 @@ class Subhalo(SubhaloDataAccess, Group):
             return np.nan
         # the circularity needs M(<r), and sqrt(G M(<r) r) carries units
         particles = self.getPartsInstance(
-            parts, with_physical_units=True, input_enclosed_mass=True)
+            parts, with_unit=True, input_enclosed_mass=True)
         return particles.getKinematicDiscFraction(
             circ_lower_limit=circ_lower_limit)
 
@@ -381,10 +381,10 @@ class Subhalo(SubhaloDataAccess, Group):
         kwargs.setdefault('center', 'object')
         L_stars = self.getAngularMomentum(
             partType='stars', onlyRealStars=True, within_ckpch=within_ckpch,
-            specific=True, withUnit=False, norm=False, **kwargs)
+            specific=True, with_unit=False, norm=False, **kwargs)
         L_sfgas = self.getAngularMomentum(
             partType='gas', onlySFingGas=True, within_ckpch=within_ckpch,
-            specific=True, withUnit=False, norm=False, **kwargs)
+            specific=True, with_unit=False, norm=False, **kwargs)
         misalignment_angle = getAngleBetween(
             L_stars, L_sfgas, angle_unit='degree').value
         return misalignment_angle
