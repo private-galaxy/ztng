@@ -5,5 +5,7 @@ authors:
     given-names: Guangquan
     email: guangquan.zeng@outlook.com
 title: "ztng: tools for the IllustrisTNG simulations"
+version: "0.1.0"
+date-released: "2026-12-06"
 license: MIT
 repository-code: "https://github.com/private-galaxy/ztng"
